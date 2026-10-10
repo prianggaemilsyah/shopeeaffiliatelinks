@@ -168,8 +168,21 @@
         });
     }
 
+    // Shopee image CDN (susercontent.com) mengonversi format on-the-fly:
+    // cukup ganti ekstensi .webp -> .jpg / .png pada URL.
+    function convertImageFormat(url, fmt) {
+        if (!url || !fmt || fmt === 'webp') return url;
+        return url.replace(/\.(webp|jpg|jpeg|png)(\?.*)?$/i, '.' + fmt + '$2');
+    }
+
+    function getImageFormat() {
+        var el = document.getElementById('se-format');
+        return el ? el.value : 'jpg';
+    }
+
     function extractProductsFromDOM() {
         var products = [];
+        var fmt = getImageFormat();
         var items = document.querySelectorAll('.product-offer-item');
         items.forEach(function(item) {
             var imgEl = item.querySelector('.ItemCard__image img');
@@ -180,6 +193,7 @@
             var linkEl = item.querySelector('a[href*="product_offer/"]');
 
             var imgUrl = imgEl ? (imgEl.src || imgEl.dataset.src || '') : '';
+            imgUrl = convertImageFormat(imgUrl, fmt);
             var name = nameEl ? nameEl.textContent.trim() : '';
             var price = priceEl ? priceEl.textContent.trim() : '';
             var sold = soldEl ? soldEl.textContent.trim() : '';
@@ -261,6 +275,14 @@
         + '<label style="font-size:12px;">Target produk: </label>'
         + '<input id="se-target" type="number" value="40" min="1" max="5000" style="width:60px;padding:2px 4px;border:1px solid #ccc;border-radius:3px;font-size:12px;">'
         + '</div>'
+        + '<div style="margin-bottom:6px;">'
+        + '<label style="font-size:12px;">Format gambar: </label>'
+        + '<select id="se-format" style="width:70px;padding:2px 4px;border:1px solid #ccc;border-radius:3px;font-size:12px;">'
+        + '<option value="jpg" selected>JPG</option>'
+        + '<option value="png">PNG</option>'
+        + '<option value="webp">WebP</option>'
+        + '</select>'
+        + '</div>'
         + '<div id="se-status" style="color:#888;font-size:11px;margin-bottom:6px;min-height:16px;">Siap</div>'
         + '<div id="se-progress" style="width:100%;height:4px;background:#eee;border-radius:2px;margin-bottom:8px;display:none;">'
         + '<div id="se-bar" style="height:100%;background:#4CAF50;border-radius:2px;width:0%;transition:width 0.3s;"></div>'
@@ -276,7 +298,7 @@
 
     var isDragging = false, dragX, dragY;
     panel.addEventListener('mousedown', function(e) {
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON' || e.target.tagName === 'SELECT') return;
         isDragging = true;
         dragX = e.clientX - panel.getBoundingClientRect().left;
         dragY = e.clientY - panel.getBoundingClientRect().top;
@@ -515,6 +537,7 @@
                 with_affiliate_link: withLink,
                 csv_rows: csvRowsTotal,
                 missing_links: missing,
+                image_format: getImageFormat(),
                 pages_scraped: page,
                 products: arr
             };

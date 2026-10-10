@@ -8,6 +8,7 @@ Browser extension untuk mengekstrak data produk beserta gambar dari **Shopee Aff
 
 - ✅ **Auto-centang checkbox** semua produk di setiap halaman
 - ✅ **Ekstrak gambar** langsung dari DOM halaman
+- ✅ **Konversi format gambar** (WebP → JPG/PNG) via CDN Shopee
 - ✅ **Navigasi otomatis** ke halaman berikutnya
 - ✅ **Generate affiliate link massal** melalui tombol *"Buat Link Massal"*
 - ✅ **Export data ke JSON** berisi gambar, nama, harga, penjualan, komisi, dan link affiliate
@@ -22,7 +23,7 @@ Browser extension untuk mengekstrak data produk beserta gambar dari **Shopee Aff
 1. Install extension ini ke browser (Chrome/Edge) via `manifest.json`.
 2. Buka halaman **Shopee Affiliate Dashboard** → [affiliate.shopee.co.id](https://affiliate.shopee.co.id).
 3. Panel floating muncul di kanan atas layar.
-4. Atur **target jumlah produk** (default 40, max 5000).
+4. Atur **target jumlah produk** (default 40, max 5000) dan **format gambar** (JPG/PNG/WebP, default JPG).
 5. Klik tombol **Start** → extension akan:
    - Centang semua checkbox
    - Ekstrak gambar & data tiap halaman
