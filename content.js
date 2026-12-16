@@ -273,7 +273,7 @@
         + '<div style="font-weight:bold;font-size:14px;margin-bottom:8px;">Shopee Affiliate Extractor</div>'
         + '<div style="margin-bottom:6px;">'
         + '<label style="font-size:12px;">Target produk: </label>'
-        + '<input id="se-target" type="number" value="40" min="1" max="5000" style="width:60px;padding:2px 4px;border:1px solid #ccc;border-radius:3px;font-size:12px;">'
+        + '<input id="se-target" type="number" value="40" min="1" max="100" style="width:60px;padding:2px 4px;border:1px solid #ccc;border-radius:3px;font-size:12px;">'
         + '</div>'
         + '<div style="margin-bottom:6px;">'
         + '<label style="font-size:12px;">Format gambar: </label>'
@@ -401,7 +401,8 @@
     }
 
     async function run() {
-        var target = parseInt(targetInput.value) || 20;
+        var target = Math.min(100, Math.max(1, parseInt(targetInput.value) || 20));
+        targetInput.value = target;
         stopped = false;
         startBtn.style.display = 'none';
         stopBtn.style.display = 'inline-block';
