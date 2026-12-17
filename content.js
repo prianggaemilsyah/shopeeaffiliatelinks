@@ -114,6 +114,18 @@
         return results;
     }
 
+    function findButtonByText(texts, exact) {
+        var allBtns = document.querySelectorAll('button');
+        for (var b = 0; b < allBtns.length; b++) {
+            var t = allBtns[b].textContent.trim().toLowerCase();
+            for (var i = 0; i < texts.length; i++) {
+                var needle = texts[i].toLowerCase();
+                if (exact ? t === needle : t.indexOf(needle) !== -1) return allBtns[b];
+            }
+        }
+        return null;
+    }
+
     async function clickAllCheckboxes() {
         var total = 0;
         var pass, i, cb;
@@ -331,17 +343,12 @@
     }
 
     async function clickBuatLinkMassal() {
+        var bulkLabels = ['Buat Link Massal', 'Get Batch Link', 'Get Mass Link', 'Generate Mass Link'];
+        var popupLabels = ['Buat Link', 'Get Link', 'Generate Link'];
         setStatus('Cari tombol "Buat Link Massal"...');
         await sleep(500);
 
-        var bulkBtn = null;
-        var allBtns = document.querySelectorAll('button');
-        for (var b = 0; b < allBtns.length; b++) {
-            if (allBtns[b].textContent.trim().includes('Buat Link Massal')) {
-                bulkBtn = allBtns[b];
-                break;
-            }
-        }
+        var bulkBtn = findButtonByText(bulkLabels, false);
 
         if (!bulkBtn) {
             setStatus('Tombol "Buat Link Massal" tidak ditemukan');
@@ -350,17 +357,17 @@
 
         var csvPromise = waitForCSVDownload(20000);
         bulkBtn.click();
-        setStatus('Klik "Buat Link Massal" | Menunggu popup...');
+        setStatus('Klik "' + bulkBtn.textContent.trim() + '" | Menunggu popup...');
 
-        // Poll sampai tombol "Buat Link" di popup muncul
+        // Poll sampai tombol konfirmasi di popup muncul
         var popupBtn = null;
         for (var w = 0; w < 40 && !popupBtn; w++) {
             await sleep(200);
-            popupBtn = findBuatLinkButton();
+            popupBtn = findBuatLinkButton(popupLabels);
         }
 
         if (popupBtn) {
-            setStatus('Klik "Buat Link" di popup...');
+            setStatus('Klik "' + popupBtn.textContent.trim() + '" di popup...');
             popupBtn.click();
             await sleep(1000);
         } else {
@@ -371,7 +378,16 @@
         return csvText;
     }
 
-    function findBuatLinkButton() {
+    function findBuatLinkButton(labels) {
+        labels = labels || ['Buat Link', 'Get Link', 'Generate Link'];
+        function matches(text) {
+            var t = text.trim().toLowerCase();
+            for (var i = 0; i < labels.length; i++) {
+                if (t === labels[i].toLowerCase()) return true;
+            }
+            return false;
+        }
+
         // Cari di modal/popup yang visible
         var modals = document.querySelectorAll('.ant-modal-wrap, .ant-modal, [role="dialog"], .ant-popover');
         for (var mo = 0; mo < modals.length; mo++) {
@@ -379,21 +395,23 @@
             if (st.display === 'none' || st.visibility === 'hidden') continue;
             var btnsInModal = modals[mo].querySelectorAll('button');
             for (var mb = 0; mb < btnsInModal.length; mb++) {
-                if (btnsInModal[mb].textContent.trim() === 'Buat Link') {
+                if (matches(btnsInModal[mb].textContent)) {
                     return btnsInModal[mb];
                 }
             }
         }
 
-        // Fallback: button.mkt-btn dengan text "Buat Link"
-        var mkt = document.querySelector('button.mkt-btn');
-        if (mkt && mkt.textContent.trim() === 'Buat Link') return mkt;
+        // Fallback: button.mkt-btn dengan text yang cocok
+        var mkts = document.querySelectorAll('button.mkt-btn');
+        for (var k = 0; k < mkts.length; k++) {
+            if (matches(mkts[k].textContent)) return mkts[k];
+        }
 
-        // Fallback: semua button visible dengan text "Buat Link"
+        // Fallback: semua button visible dengan text yang cocok
         var allBtns = document.querySelectorAll('button');
         for (var b = 0; b < allBtns.length; b++) {
             var btn = allBtns[b];
-            if (btn.textContent.trim() !== 'Buat Link') continue;
+            if (!matches(btn.textContent)) continue;
             var rect = btn.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0 && btn.offsetParent !== null) return btn;
         }
@@ -483,14 +501,16 @@
                     var rows = parseCSV(csvText);
                     csvRowsTotal = rows.length;
                     rows.forEach(function(row) {
-                        var pid = pickCol(row, ['ID Produk', 'Product ID', 'ProductId', 'ID']);
+                        var pid = pickCol(row, ['Item ID', 'Product ID', 'ID Produk', 'ProductId', 'ID']);
                         if (pid) {
+                            var rate = pickCol(row, ['Commission Rate', 'Komisi hingga', 'Komisi Rate', 'Rate Komisi', 'Commission']);
+                            var commRp = pickCol(row, ['Commission', 'Komisi'], ['hingga', 'rate', '%', 'ekstra']);
                             allCSVData[pid] = {
-                                link_produk: pickCol(row, ['Link Produk', 'Product Link', 'Link Product']),
-                                link_komisi: pickCol(row, ['Link Komisi Ekstra', 'Link Komisi', 'Link Afiliasi', 'Affiliate Link', 'Link Affiliate']),
-                                nama_toko: pickCol(row, ['Nama Toko', 'Shop Name', 'Nama Shop']),
-                                komisi_rate: pickCol(row, ['Komisi hingga', 'Komisi Rate', 'Rate Komisi']),
-                                komisi_rp: pickCol(row, ['Komisi'], ['hingga', 'rate', '%', 'ekstra'])
+                                link_produk: pickCol(row, ['Product Link', 'Link Produk', 'Link Product', 'Item Link']),
+                                link_komisi: pickCol(row, ['Affiliate Link', 'Link Komisi Ekstra', 'Link Komisi', 'Link Afiliasi', 'Link Affiliate', 'Commission Link']),
+                                nama_toko: pickCol(row, ['Shop Name', 'Nama Toko', 'Nama Shop', 'Seller Name']),
+                                komisi_rate: rate,
+                                komisi_rp: (commRp && commRp !== rate) ? commRp : ''
                             };
                         }
                     });

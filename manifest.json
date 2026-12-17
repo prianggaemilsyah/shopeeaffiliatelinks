@@ -1,18 +1,24 @@
 {
   "manifest_version": 3,
   "name": "Shopee Affiliate Image Extractor",
-  "version": "1.3",
-  "description": "Extract product images from Shopee Affiliate dashboard",
+  "version": "1.4",
+  "description": "Extract product images from Shopee Affiliate dashboard (ID/SG)",
   "permissions": [],
   "content_scripts": [
     {
-      "matches": ["https://affiliate.shopee.co.id/*"],
+      "matches": [
+        "https://affiliate.shopee.co.id/*",
+        "https://affiliate.shopee.sg/*"
+      ],
       "js": ["inject.js"],
       "world": "MAIN",
       "run_at": "document_start"
     },
     {
-      "matches": ["https://affiliate.shopee.co.id/*"],
+      "matches": [
+        "https://affiliate.shopee.co.id/*",
+        "https://affiliate.shopee.sg/*"
+      ],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

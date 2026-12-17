@@ -12,9 +12,15 @@
         if (!t || typeof t !== 'string') return false;
         var firstLine = t.split(/\r?\n/, 1)[0] || '';
         if (firstLine.length > 1000) return false;
-        var hasHeader = firstLine.indexOf('ID Produk') !== -1 ||
-            firstLine.indexOf('Link Komisi') !== -1 ||
-            (firstLine.indexOf('Komisi') !== -1 && firstLine.indexOf('Produk') !== -1);
+        var lower = firstLine.toLowerCase();
+        var hasHeader = lower.indexOf('id produk') !== -1 ||
+            lower.indexOf('product id') !== -1 ||
+            lower.indexOf('item id') !== -1 ||
+            lower.indexOf('link komisi') !== -1 ||
+            lower.indexOf('affiliate link') !== -1 ||
+            (lower.indexOf('commission') !== -1 &&
+                (lower.indexOf('product') !== -1 || lower.indexOf('item') !== -1)) ||
+            (lower.indexOf('komisi') !== -1 && lower.indexOf('produk') !== -1);
         var hasDelim = firstLine.indexOf('\t') !== -1 ||
             firstLine.indexOf(',') !== -1 ||
             firstLine.indexOf(';') !== -1;
