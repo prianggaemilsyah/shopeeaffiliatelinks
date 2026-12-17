@@ -114,16 +114,127 @@
         return results;
     }
 
-    function findButtonByText(texts, exact) {
+    function flattenObj(obj, prefix, out) {
+        out = out || {};
+        if (!obj || typeof obj !== 'object') return out;
+        Object.keys(obj).forEach(function(k) {
+            var v = obj[k];
+            var key = prefix ? (prefix + '_' + k) : k;
+            if (v && typeof v === 'object' && !Array.isArray(v)) {
+                flattenObj(v, key, out);
+            } else if (!Array.isArray(v)) {
+                out[key] = v;
+                // also keep plain key for easier matching
+                if (out[k] == null || out[k] === '') out[k] = v;
+            }
+        });
+        return out;
+    }
+
+    function extractRowsFromJSON(value) {
+        var rows = [];
+        function pushObj(o) {
+            if (o && typeof o === 'object' && !Array.isArray(o)) rows.push(flattenObj(o));
+        }
+        function walk(v, depth) {
+            if (depth > 5 || v == null) return;
+            if (Array.isArray(v)) {
+                var objCount = 0;
+                for (var i = 0; i < v.length; i++) {
+                    if (v[i] && typeof v[i] === 'object' && !Array.isArray(v[i])) objCount++;
+                }
+                if (objCount > 0 && objCount >= Math.min(v.length, 1)) {
+                    for (var j = 0; j < v.length; j++) pushObj(v[j]);
+                    return;
+                }
+                for (var k = 0; k < v.length; k++) walk(v[k], depth + 1);
+                return;
+            }
+            if (typeof v === 'object') {
+                var keys = Object.keys(v);
+                for (var m = 0; m < keys.length; m++) walk(v[keys[m]], depth + 1);
+            }
+        }
+        walk(value, 0);
+        return rows;
+    }
+
+    function parsePayload(text) {
+        var trimmed = String(text || '').replace(/^\uFEFF/, '').trim();
+        if (!trimmed) return [];
+        if (trimmed.charAt(0) === '{' || trimmed.charAt(0) === '[') {
+            try {
+                var json = JSON.parse(trimmed);
+                var rows = extractRowsFromJSON(json);
+                if (rows.length) return rows;
+            } catch (e) {}
+        }
+        return parseCSV(trimmed);
+    }
+
+    function isVisible(el) {
+        if (!el) return false;
+        var rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        var st = window.getComputedStyle(el);
+        return st.display !== 'none' && st.visibility !== 'hidden';
+    }
+
+    function isInModal(el) {
+        return !!(el && el.closest && el.closest('.ant-modal-wrap, .ant-modal, [role="dialog"], .ant-popover, .ant-drawer'));
+    }
+
+    function isInProductItem(el) {
+        return !!(el && el.closest && el.closest('.product-offer-item, .ItemCard, [class*="product-item"], [class*="ProductItem"]'));
+    }
+
+    function findButtonByText(texts, exact, opts) {
+        opts = opts || {};
         var allBtns = document.querySelectorAll('button');
         for (var b = 0; b < allBtns.length; b++) {
-            var t = allBtns[b].textContent.trim().toLowerCase();
+            var btn = allBtns[b];
+            if (!isVisible(btn)) continue;
+            if (opts.outsideModal && isInModal(btn)) continue;
+            if (opts.insideModal && !isInModal(btn)) continue;
+            if (opts.outsideProduct && isInProductItem(btn)) continue;
+            var t = btn.textContent.trim().toLowerCase().replace(/\s+/g, ' ');
             for (var i = 0; i < texts.length; i++) {
                 var needle = texts[i].toLowerCase();
-                if (exact ? t === needle : t.indexOf(needle) !== -1) return allBtns[b];
+                if (exact ? t === needle : t.indexOf(needle) !== -1) return btn;
             }
         }
         return null;
+    }
+
+    function findBulkLinkButton() {
+        // Prefer explicit bulk/mass labels (ID + EN variants seen across Shopee regions).
+        var bulkLabels = [
+            'Buat Link Massal',
+            'Get Batch Link',
+            'Get Mass Link',
+            'Generate Mass Link',
+            'Mass Get Link',
+            'Get Links'
+        ];
+        var btn = findButtonByText(bulkLabels, false, { outsideModal: true, outsideProduct: true });
+        if (btn) return btn;
+
+        // Fallback: any visible non-modal, non-product-item button that looks like a bulk action.
+        var allBtns = document.querySelectorAll('button');
+        var fallback = null;
+        for (var b = 0; b < allBtns.length; b++) {
+            var el = allBtns[b];
+            if (!isVisible(el) || isInModal(el) || isInProductItem(el)) continue;
+            var t = el.textContent.trim().toLowerCase().replace(/\s+/g, ' ');
+            var hasLink = t.indexOf('link') !== -1 || t.indexOf('tautan') !== -1;
+            var hasBulk = t.indexOf('mass') !== -1 || t.indexOf('batch') !== -1 || t.indexOf('massal') !== -1;
+            if (hasLink && hasBulk) return el;
+            // SG toolbar can be just "Get Link" (no "mass/batch" word) outside product cards.
+            if (!fallback && hasLink && (t.indexOf('get') !== -1 || t.indexOf('generate') !== -1 || t.indexOf('buat') !== -1 || t.indexOf('create') !== -1)) {
+                fallback = el;
+            }
+        }
+        return fallback;
     }
 
     async function clickAllCheckboxes() {
@@ -156,16 +267,19 @@
     // CSV dikirim oleh inject.js (MAIN world) lewat postMessage karena override
     // window.fetch / URL.createObjectURL di isolated world tidak mengenai halaman.
     var pendingCSV = null;
+    var lastCSVMeta = null;
     window.addEventListener('message', function(e) {
         var d = e.data;
         if (d && d.__shopeeExtractorCSV === true && typeof d.text === 'string') {
             pendingCSV = d.text;
+            lastCSVMeta = { source: d.source || '', length: d.text.length };
         }
     });
 
     function waitForCSVDownload(maxWait) {
         return new Promise(function(resolve) {
             pendingCSV = null;
+            lastCSVMeta = null;
             try { window.postMessage({ __shopeeExtractorArm: true }, '*'); } catch (e) {}
 
             var waited = 0;
@@ -343,12 +457,11 @@
     }
 
     async function clickBuatLinkMassal() {
-        var bulkLabels = ['Buat Link Massal', 'Get Batch Link', 'Get Mass Link', 'Generate Mass Link'];
-        var popupLabels = ['Buat Link', 'Get Link', 'Generate Link'];
+        var popupLabels = ['Buat Link', 'Get Link', 'Generate Link', 'Confirm', 'Konfirmasi'];
         setStatus('Cari tombol "Buat Link Massal"...');
         await sleep(500);
 
-        var bulkBtn = findButtonByText(bulkLabels, false);
+        var bulkBtn = findBulkLinkButton();
 
         if (!bulkBtn) {
             setStatus('Tombol "Buat Link Massal" tidak ditemukan');
@@ -357,7 +470,7 @@
 
         var csvPromise = waitForCSVDownload(20000);
         bulkBtn.click();
-        setStatus('Klik "' + bulkBtn.textContent.trim() + '" | Menunggu popup...');
+        setStatus('Klik "' + bulkBtn.textContent.trim().replace(/\s+/g, ' ') + '" | Menunggu popup...');
 
         // Poll sampai tombol konfirmasi di popup muncul
         var popupBtn = null;
@@ -498,24 +611,37 @@
                 var csvText = await clickBuatLinkMassal();
 
                 if (csvText) {
-                    var rows = parseCSV(csvText);
+                    var rows = parsePayload(csvText);
                     csvRowsTotal = rows.length;
+                    var headers = rows.length ? Object.keys(rows[0]) : [];
                     rows.forEach(function(row) {
-                        var pid = pickCol(row, ['Item ID', 'Product ID', 'ID Produk', 'ProductId', 'ID']);
+                        var pid = String(pickCol(row, ['Item ID', 'Product ID', 'ID Produk', 'ProductId', 'ID', 'Item Id']) || '').trim();
+                        // SG/region CSV sering pakai itemId-shopId; DOM product_id kita hanya itemId.
+                        if (pid && pid.indexOf('-') !== -1) pid = pid.split('-')[0].trim();
                         if (pid) {
                             var rate = pickCol(row, ['Commission Rate', 'Komisi hingga', 'Komisi Rate', 'Rate Komisi', 'Commission']);
                             var commRp = pickCol(row, ['Commission', 'Komisi'], ['hingga', 'rate', '%', 'ekstra']);
                             allCSVData[pid] = {
-                                link_produk: pickCol(row, ['Product Link', 'Link Produk', 'Link Product', 'Item Link']),
-                                link_komisi: pickCol(row, ['Affiliate Link', 'Link Komisi Ekstra', 'Link Komisi', 'Link Afiliasi', 'Link Affiliate', 'Commission Link']),
+                                link_produk: pickCol(row, ['Product Link', 'Link Produk', 'Link Product', 'Item Link', 'Product URL']),
+                                link_komisi: pickCol(row, ['Affiliate Link', 'Link Komisi Ekstra', 'Link Komisi', 'Link Afiliasi', 'Link Affiliate', 'Commission Link', 'Affiliate URL']),
                                 nama_toko: pickCol(row, ['Shop Name', 'Nama Toko', 'Nama Shop', 'Seller Name']),
                                 komisi_rate: rate,
                                 komisi_rp: (commRp && commRp !== rate) ? commRp : ''
                             };
                         }
                     });
+                    if (!window.__seDebug) window.__seDebug = {};
+                    window.__seDebug.csvHeaders = headers;
+                    window.__seDebug.csvRows = rows.length;
+                    window.__seDebug.csvMeta = lastCSVMeta;
+                    window.__seDebug.csvSample = rows.slice(0, 2);
                     setStatus('CSV: ' + rows.length + ' baris (percobaan ' + attempt + ')');
                 } else {
+                    if (!window.__seDebug) window.__seDebug = {};
+                    window.__seDebug.csvHeaders = [];
+                    window.__seDebug.csvRows = 0;
+                    window.__seDebug.csvMeta = lastCSVMeta;
+                    window.__seDebug.csvSample = [];
                     setStatus('CSV tidak tertangkap (percobaan ' + attempt + ')');
                 }
 
@@ -557,6 +683,8 @@
                 total_products: arr.length,
                 with_affiliate_link: withLink,
                 csv_rows: csvRowsTotal,
+                csv_headers: (window.__seDebug && window.__seDebug.csvHeaders) || [],
+                csv_source: (window.__seDebug && window.__seDebug.csvMeta && window.__seDebug.csvMeta.source) || '',
                 missing_links: missing,
                 image_format: getImageFormat(),
                 pages_scraped: page,
