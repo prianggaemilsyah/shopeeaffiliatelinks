@@ -9,11 +9,14 @@
 
     function pickCol(row, names, exclude) {
         var keys = Object.keys(row);
-        var i, k, key, name;
+        var i, k, key, name, val;
         for (i = 0; i < names.length; i++) {
             name = names[i].toLowerCase();
             for (k = 0; k < keys.length; k++) {
-                if (keys[k].toLowerCase() === name) return row[keys[k]];
+                if (keys[k].toLowerCase() === name) {
+                    val = row[keys[k]];
+                    if (cleanCell(val) !== '') return val;
+                }
             }
         }
         for (i = 0; i < names.length; i++) {
@@ -21,7 +24,10 @@
             for (k = 0; k < keys.length; k++) {
                 key = keys[k].toLowerCase();
                 if (exclude && exclude.some(function(e) { return key.indexOf(e.toLowerCase()) !== -1; })) continue;
-                if (key.indexOf(name) !== -1) return row[keys[k]];
+                if (key.indexOf(name) !== -1) {
+                    val = row[keys[k]];
+                    if (cleanCell(val) !== '') return val;
+                }
             }
         }
         return '';
@@ -614,17 +620,71 @@
                     var rows = parsePayload(csvText);
                     csvRowsTotal = rows.length;
                     var headers = rows.length ? Object.keys(rows[0]) : [];
+                    function looksLikeAffiliateLink(v, productLink) {
+                        v = cleanCell(v);
+                        if (!v || !/^https?:\/\//i.test(v)) return false;
+                        if (productLink && v === cleanCell(productLink)) return false;
+                        var l = v.toLowerCase();
+                        return l.indexOf('s.shopee.') !== -1 || l.indexOf('shope.ee/') !== -1 ||
+                            l.indexOf('/aff') !== -1 || l.indexOf('affiliate') !== -1 ||
+                            l.indexOf('utm_') !== -1 || l.indexOf('short_link') !== -1 ||
+                            l.indexOf('anotepad.com') !== -1; // unlikely, but keep pattern explicit
+                    }
+                    function findAffiliateLinkFallback(row, productLink) {
+                        var keys = Object.keys(row);
+                        // Prefer short/affiliate-looking links that are different from product link.
+                        for (var i = 0; i < keys.length; i++) {
+                            var k = keys[i].toLowerCase();
+                            if (k.indexOf('product') !== -1 && k.indexOf('link') !== -1) continue;
+                            var v = cleanCell(row[keys[i]]);
+                            if (!v || !/^https?:\/\//i.test(v)) continue;
+                            if (productLink && v === cleanCell(productLink)) continue;
+                            var lv = v.toLowerCase();
+                            if (lv.indexOf('s.shopee.') !== -1 || lv.indexOf('shope.ee/') !== -1 || lv.indexOf('short') !== -1) return v;
+                        }
+                        for (var j = 0; j < keys.length; j++) {
+                            var k2 = keys[j].toLowerCase();
+                            if (k2.indexOf('product') !== -1) continue;
+                            var v2 = cleanCell(row[keys[j]]);
+                            if (!v2 || !/^https?:\/\//i.test(v2)) continue;
+                            if (productLink && v2 === cleanCell(productLink)) continue;
+                            var lv2 = v2.toLowerCase();
+                            if (lv2.indexOf('affiliate') !== -1 || lv2.indexOf('/aff') !== -1 || lv2.indexOf('utm_') !== -1) return v2;
+                        }
+                        return '';
+                    }
+
+                    var headers = rows.length ? Object.keys(rows[0]) : [];
                     rows.forEach(function(row) {
-                        var pid = String(pickCol(row, ['Item ID', 'Product ID', 'ID Produk', 'ProductId', 'ID', 'Item Id']) || '').trim();
+                        var pid = String(pickCol(row, ['Item ID', 'Product ID', 'ID Produk', 'ProductId', 'Item Id', 'item_id', 'ID']) || '').trim();
                         // SG/region CSV sering pakai itemId-shopId; DOM product_id kita hanya itemId.
                         if (pid && pid.indexOf('-') !== -1) pid = pid.split('-')[0].trim();
                         if (pid) {
                             var rate = pickCol(row, ['Commission Rate', 'Komisi hingga', 'Komisi Rate', 'Rate Komisi', 'Commission']);
                             var commRp = pickCol(row, ['Commission', 'Komisi'], ['hingga', 'rate', '%', 'ekstra']);
+                            var linkProduk = pickCol(row, ['Product Link', 'Link Produk', 'Link Product', 'Item Link', 'Product URL', 'product_link']);
+                            var linkKomisi = pickCol(row, [
+                                'Affiliate Link', 'Affiliate link', 'affiliate_link',
+                                'Short Link', 'Short link', 'short_link',
+                                'Long Link', 'Long link', 'long_link',
+                                'Link Komisi Ekstra', 'Link Komisi', 'Link Afiliasi', 'Link Affiliate',
+                                'Commission Link', 'Affiliate URL', 'Tracking Link', 'Offer Link',
+                                'Affiliate Short Link', 'Affiliate Long Link'
+                            ]);
+                            if (!cleanCell(linkKomisi)) {
+                                linkKomisi = findAffiliateLinkFallback(row, linkProduk);
+                            }
+                            // Last resort: some exports label affiliate link as plain "Link"
+                            if (!cleanCell(linkKomisi)) {
+                                var plainLink = pickCol(row, ['Link', 'link']);
+                                if (cleanCell(plainLink) && cleanCell(plainLink) !== cleanCell(linkProduk)) {
+                                    linkKomisi = plainLink;
+                                }
+                            }
                             allCSVData[pid] = {
-                                link_produk: pickCol(row, ['Product Link', 'Link Produk', 'Link Product', 'Item Link', 'Product URL']),
-                                link_komisi: pickCol(row, ['Affiliate Link', 'Link Komisi Ekstra', 'Link Komisi', 'Link Afiliasi', 'Link Affiliate', 'Commission Link', 'Affiliate URL']),
-                                nama_toko: pickCol(row, ['Shop Name', 'Nama Toko', 'Nama Shop', 'Seller Name']),
+                                link_produk: linkProduk,
+                                link_komisi: linkKomisi,
+                                nama_toko: pickCol(row, ['Shop Name', 'Nama Toko', 'Nama Shop', 'Seller Name', 'shop_name']),
                                 komisi_rate: rate,
                                 komisi_rp: (commRp && commRp !== rate) ? commRp : ''
                             };
